@@ -92,7 +92,7 @@ local function carryLoop(itemConfig, epoch)
     local disableKeys, amount = getDisabledKeys(itemConfig.disableKeys)
 
     while epoch == generation and not stopped do
-        if itemConfig.bulky then
+        if itemConfig.bulky or itemConfig.walkOnly then
             SetPedMaxMoveBlendRatio(cache.ped, 1.0)
             DisablePlayerFiring(PlayerId(), true)
         end
@@ -125,7 +125,7 @@ local function setProfile(profile)
     if localProfile == profile then
         return
     end
-    if localProfile and localProfile.bulky and cache.ped then
+    if localProfile and (localProfile.bulky or localProfile.walkOnly) and cache.ped then
         SetPedMaxMoveBlendRatio(cache.ped, 3.0)
     end
     localProfile = profile

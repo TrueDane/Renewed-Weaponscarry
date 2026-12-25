@@ -6,6 +6,7 @@ AddEventHandler('Renewed-Lib:server:playerRemoved', function(source)
 
     playerState:set('weapons_carry', false, true)
     playerState:set('carry_items', false, true)
+    playerState:set('carry_loop', false, true)
 end)
 
 AddEventHandler('Renewed-Lib:server:playerLoaded', function(source)
