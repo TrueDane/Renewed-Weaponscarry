@@ -45,7 +45,14 @@ AddEventHandler('ox_inventory:updateInventory', function(changes)
 end)
 
 AddStateBagChangeHandler('isLoggedIn', ('player:%s'):format(cache.serverId), function(_, _, value)
-    if value == false then
+    if value == true then
+        SetTimeout(0, function()
+            if playerState.isLoggedIn then
+                Inventory = exports.ox_inventory:GetPlayerItems() or {}
+                carryModule.updateCarryState(Inventory)
+            end
+        end)
+    elseif value == false then
         Inventory = {}
         carryModule.updateCarryState(Inventory)
     end

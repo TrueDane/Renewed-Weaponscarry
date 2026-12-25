@@ -75,3 +75,9 @@ controls, failed and successful trunk transfer, native drop and pickup, ped
 change, stream out/in, logout, resource restart and stop. Record item counts
 and look for stuck controls or stale props. The four approved item IDs and
 calibrated attachment transforms require validation before activation.
+
+### CHOP-INT-02 test profile
+
+Run `lua5.4 tests/carry.lua` from this directory. The six chopshop_* entries reuse the box idle on bone 28422. Model names were checked against DurtyFree/gta-v-data-dumps ObjectList.ini at b65684e00f689fdec405c5f1055322c802d3c895. Attachment offsets are initial test values. Ox owns admission and transfers. Never grant or remove items based on a state bag.
+
+Native acceptance needs two clients. For each part check model streaming, hand alignment, walking, sprint, jump, attack and vehicle entry. Transfer, drop, rejoin, replace the ped and stop/restart the resource. Check both observers for orphaned objects and confirm normal movement returns. Repeat with oilbarrel, trashbag and equipped/holstered weapons including components and flashlight. Check hide_props and carry_override_anim. No native results claimed.
