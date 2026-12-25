@@ -38,28 +38,34 @@ AddEventHandler('ox_inventory:updateInventory', function(changes)
         return
     end
 
-    for slot, item in pairs(changes) do
-        Inventory[slot] = item
-    end
+    Inventory = exports.ox_inventory:GetPlayerItems() or {}
 
-    weaponModule.updateWeapons(Inventory, currentWeapon)
     carryModule.updateCarryState(Inventory)
+    weaponModule.updateWeapons(Inventory, currentWeapon)
+end)
+
+AddStateBagChangeHandler('isLoggedIn', ('player:%s'):format(cache.serverId), function(_, _, value)
+    if value == false then
+        Inventory = {}
+        carryModule.updateCarryState(Inventory)
+    end
 end)
 
 AddEventHandler('onResourceStart', function(resource)
-    if resource == cache.resource then
+    if resource == cache.resource or resource == 'ox_inventory' then
         Wait(100)
+        Inventory = exports.ox_inventory:GetPlayerItems() or {}
+        carryModule.updateCarryState(Inventory)
+        for _, index in ipairs(GetActivePlayers()) do
+            local id = GetPlayerServerId(index)
+            if id ~= cache.serverId then carryModule.restore(id) end
+        end
         if table.type(playerState.weapons_carry or {}) ~= 'empty' then
             playerState:set('weapons_carry', false, true)
 
             weaponModule.updateWeapons(Inventory, currentWeapon)
         end
 
-        if table.type(playerState.carry_items or {}) ~= 'empty' then
-            playerState:set('carry_items', false, true)
-
-            carryModule.updateCarryState(Inventory)
-        end
     end
 end)
 
@@ -97,18 +103,19 @@ AddStateBagChangeHandler('hide_props', ('player:%s'):format(cache.serverId), fun
 
         if carryItems and table.type(carryItems) ~= 'empty' then
             playerState:set('carry_items', false, true)
-            playerState:set('carry_loop', false, true)
         end
     else
         CreateThread(function()
-            weaponModule.updateWeapons(Inventory, currentWeapon)
+            Wait(0)
             carryModule.updateCarryState(Inventory)
+            weaponModule.updateWeapons(Inventory, currentWeapon)
         end)
     end
 end)
 
 -- To be fair I don't know if this is needed but it's here just in case
 lib.onCache('ped', function()
+   carryModule.updateCarryState(Inventory)
    refreshWeapons()
 end)
 
@@ -130,6 +137,7 @@ lib.onCache('vehicle', function(value)
 end)
 
 AddStateBagChangeHandler('instance', ('player:%s'):format(cache.serverId), function(_, _, value)
+    carryModule.updateCarryState(Inventory)
     if value == 0 then
         if playerState.weapons_carry and table.type(playerState.weapons_carry) ~= 'empty' then
             weaponModule.refreshProps(Inventory, currentWeapon)

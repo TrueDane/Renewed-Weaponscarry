@@ -58,3 +58,20 @@ Here you must have have a PlayerSlot thats ready and defined heres an example of
 ### Misc Information.
 How to locate the different props I normally use this website: https://forge.plebmasters.de/
 For bones its either trial or error with the tool above or you can use this website: https://wiki.rage.mp/index.php?title=Bones
+
+## House physical inventory profiles
+
+Use the paired TrueDane Ox catalogue. A non-stackable bulky item declares
+`bulky = true`, an existing model name in `modelp` and a measured
+`carry = { pos = vec3(...), rot = vec3(...) }` on the item definition.
+The profile uses bone 28422 and the existing two-hand box animation.
+Client inventory data drives the movement loop. Replicated item names only
+select local profiles for display. Weight, capacity, transfers and the
+one-bulky limit belong to Ox. No item or transform is created by this resource.
+
+Run `lua5.4 tests/carry.lua`. With two native clients, verify measured
+alignment on both models, walking only, blocked sprint/jump/combat/driver
+controls, failed and successful trunk transfer, native drop and pickup, ped
+change, stream out/in, logout, resource restart and stop. Record item counts
+and look for stuck controls or stale props. The four approved item IDs and
+calibrated attachment transforms require validation before activation.
