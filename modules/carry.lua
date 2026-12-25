@@ -1,38 +1,22 @@
-local Config = require 'data.carry'
-local Utils = require 'modules.utils'
+local Config = require('data.carry')
+local Utils = require('modules.utils')
 local playerState = LocalPlayer.state
 
-local Players = {}
+local bulky = require('modules.bulky')
+bulky.add(Config, exports.ox_inventory:Items())
+local Players, generation, localProfile = {}, 0, nil
+local stopped = false
 
 local function removePlayer(serverId)
-    local entity = Players[serverId]
-
-    if entity then
-        DeleteObject(entity)
-        Players[serverId] = nil
+    local current = Players[serverId]
+    Players[serverId] = nil
+    if current and current.entity and DoesEntityExist(current.entity) then
+        DeleteObject(current.entity)
     end
 end
 
-RegisterNetEvent('onPlayerDropped', function(serverId)
-    removePlayer(serverId)
-end)
+RegisterNetEvent('onPlayerDropped', removePlayer)
 
-local function formatPlayerInventory(inventory)
-    for _, itemData in pairs(inventory) do
-        local name = itemData and itemData.name:lower()
-
-        local itemConfig = Config[name]
-
-        if name and itemConfig then
-            return Utils.formatData(itemData, itemConfig, true), itemConfig
-        end
-    end
-
-    return {}, {}
-end
-
-
-local carryingItem = false
 local disableAttacks = {
     24, -- disable attack
     25, -- disable aim
@@ -44,14 +28,14 @@ local disableAttacks = {
     140, -- disable melee
     141, -- disable melee
     142, -- disable melee
-    143 -- disable melee
+    143, -- disable melee
 }
 
 local disableDriving = {
     63, -- A
     64, -- D
     71, -- W
-    72 -- S
+    72, -- S
 }
 
 local function getDisabledKeys(disabledKeys)
@@ -61,29 +45,29 @@ local function getDisabledKeys(disabledKeys)
     if disabledKeys then
         if disabledKeys.disableAttack then
             for i = 1, #disableAttacks do
-                amount += 1
+                amount = amount + 1
                 keys[amount] = disableAttacks[i]
             end
         end
 
         if disabledKeys.disableJump then
-            amount += 1
+            amount = amount + 1
             keys[amount] = 22
         end
 
         if disabledKeys.disableSprint then
-            amount += 1
+            amount = amount + 1
             keys[amount] = 21
         end
 
         if disabledKeys.disableVehicleEnter then
-            amount += 1
+            amount = amount + 1
             keys[amount] = 23
         end
 
         if disabledKeys.disableDriving then
             for i = 1, #disableDriving do
-                amount += 1
+                amount = amount + 1
                 keys[amount] = disableDriving[i]
             end
         end
@@ -92,12 +76,11 @@ local function getDisabledKeys(disabledKeys)
     return keys, amount
 end
 
-
 local DisableControlAction = DisableControlAction
 local IsEntityPlayingAnim = IsEntityPlayingAnim
 
 local overideanim = playerState.carry_override_anim
-local function carryLoop(itemConfig)
+local function carryLoop(itemConfig, epoch)
     local dict, anim, flag = itemConfig.dict, itemConfig.anim, itemConfig.flag or 49
 
     local slowerWalk = itemConfig.slowMovement and 1.0 - (itemConfig.slowMovement / 100)
@@ -108,7 +91,11 @@ local function carryLoop(itemConfig)
 
     local disableKeys, amount = getDisabledKeys(itemConfig.disableKeys)
 
-    while carryingItem do
+    while epoch == generation and not stopped do
+        if itemConfig.bulky then
+            SetPedMaxMoveBlendRatio(cache.ped, 1.0)
+            DisablePlayerFiring(PlayerId(), true)
+        end
         if dict and not overideanim and not IsEntityPlayingAnim(cache.ped, dict, anim, 3) then
             TaskPlayAnim(cache.ped, dict, anim, 8.0, -8, -1, flag, 0, false, false, false)
         end
@@ -126,59 +113,91 @@ local function carryLoop(itemConfig)
         Wait(0)
     end
 
-    if dict then
+    if localProfile ~= itemConfig and dict and (not localProfile or localProfile.dict ~= dict) then
         if IsEntityPlayingAnim(cache.ped, dict, anim, 3) then
-            StopEntityAnim(cache.ped, anim, dict, 3)
+            StopAnimTask(cache.ped, dict, anim, 3.0)
         end
-
         RemoveAnimDict(dict)
     end
 end
 
----@diagnostic disable-next-line: param-type-mismatch
-AddStateBagChangeHandler('carry_items', nil, function(bagName, keyName, value, _, replicated)
-    if replicated then
+local function setProfile(profile)
+    if localProfile == profile then
         return
     end
+    if localProfile and localProfile.bulky and cache.ped then
+        SetPedMaxMoveBlendRatio(cache.ped, 3.0)
+    end
+    localProfile = profile
+    generation = generation + 1
+    local epoch = generation
+    if profile then
+        CreateThread(function()
+            carryLoop(profile, epoch)
+        end)
+    end
+end
 
-    local serverId, pedHandle = Utils.getEntityFromStateBag(bagName, keyName)
-
-    if serverId and not value then
+local function refresh(serverId, name)
+    local profile = name and Config[name]
+    if stopped or not profile then
         return removePlayer(serverId)
     end
+    local player = GetPlayerFromServerId(serverId)
+    if player == -1 then
+        return removePlayer(serverId)
+    end
+    local ped = GetPlayerPed(player)
+    local old = Players[serverId]
+    if
+        old
+        and old.name == name
+        and old.ped == ped
+        and (old.loading or (old.entity and DoesEntityExist(old.entity) and IsEntityAttachedToEntity(old.entity, ped)))
+    then
+        return
+    end
+    removePlayer(serverId)
+    local state = { name = name, ped = ped, loading = true }
+    Players[serverId] = state
+    if ped <= 0 or not DoesEntityExist(ped) then
+        state.loading = false
+        return
+    end
+    local data = { model = profile.model, bone = profile.bone, pos = profile.pos, rot = profile.rot }
+    local ok, entity = pcall(Utils.getEntity, data)
+    state.loading = false
+    if not ok or not entity or entity == 0 then
+        return
+    end
+    local live = GetPlayerFromServerId(serverId)
+    if Players[serverId] ~= state or live == -1 or GetPlayerPed(live) ~= ped or not DoesEntityExist(ped) then
+        DeleteObject(entity)
+        return
+    end
+    state.entity = entity
+    Utils.AttachEntityToPlayer(data, entity, ped)
+end
 
-    if pedHandle > 0 then
-        local currentEntity = Players[serverId]
-        local entity
+local function nameOf(value)
+    return type(value) == 'table' and type(value.name) == 'string' and value.name:lower() or nil
+end
 
-        if currentEntity and DoesEntityExist(currentEntity) then
-            DeleteEntity(currentEntity)
-        end
-
-        if value and table.type(value) ~= 'empty' then
-            entity = Utils.getEntity(value)
-
-            if entity > 0 then
-                Utils.AttachEntityToPlayer(value, entity, pedHandle)
-            end
-        end
-
-        Players[serverId] = entity
+AddStateBagChangeHandler('carry_items', nil, function(bagName, _, value)
+    local id = tonumber(bagName:match('^player:(%d+)$'))
+    if id then
+        refresh(id, nameOf(value))
     end
 end)
 
-AddStateBagChangeHandler('carry_loop', ('player:%s'):format(cache.serverId), function(_, _, value)
-    if value and table.type(value) ~= 'empty' then
-        if carryingItem then
-            carryingItem = false
-            Wait(25)
+-- Rebind only active visuals after a remote ped or streaming scope changes.
+CreateThread(function()
+    while not stopped do
+        Wait(1000)
+        for id in pairs(Players) do
+            local index = GetPlayerFromServerId(id)
+            refresh(id, index ~= -1 and nameOf(Player(id).state.carry_items))
         end
-
-        carryingItem = true
-
-        carryLoop(value)
-    else
-        carryingItem = false
     end
 end)
 
@@ -187,32 +206,38 @@ AddStateBagChangeHandler('carry_override_anim', ('player:%s'):format(cache.serve
 end)
 
 local function updateState(inventory)
-    while playerState.carry_items == nil do
-        Wait(0)
+    if stopped then
+        return
     end
-
-    local carryItem, itemConfig = formatPlayerInventory(inventory)
-
-    if not playerState.hide_props and not lib.table.matches(playerState.carry_items or {}, carryItem) then
-        playerState:set('carry_items', carryItem, true)
-
-        if itemConfig.dict or itemConfig.disableKeys then
-            playerState.carry_loop = itemConfig
-        elseif playerState.carry_loop then
-            playerState.carry_loop = false
-        end
+    local name, profile = bulky.selectItem(Config, inventory or {})
+    setProfile(profile)
+    if playerState.hide_props then
+        name = nil
     end
+    if nameOf(playerState.carry_items) ~= name then
+        playerState:set('carry_items', name and { name = name } or false, true)
+    end
+    refresh(cache.serverId, name)
 end
 
 AddEventHandler('onResourceStop', function(resource)
-   if resource == cache.resource then
-        for k, _ in pairs(Players) do
-            removePlayer(k)
+    if resource == cache.resource or resource == 'ox_inventory' then
+        stopped = resource == cache.resource
+        local previous = localProfile
+        setProfile(nil)
+        if previous and previous.dict and cache.ped then
+            StopAnimTask(cache.ped, previous.dict, previous.anim, 3.0)
         end
-   end
+        playerState:set('carry_items', false, true)
+        for id in pairs(Players) do
+            removePlayer(id)
+        end
+    end
 end)
-
 
 return {
     updateCarryState = updateState,
+    restore = function(id)
+        refresh(id, nameOf(Player(id).state.carry_items))
+    end,
 }
